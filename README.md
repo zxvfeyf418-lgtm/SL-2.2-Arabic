@@ -1,18 +1,24 @@
 # SL 2.2 — Arabic localization
 
-This repository contains the working notes for the Arabic-only localization effort.
+Goal: translate all English and Russian user-facing text into clear Iraqi Arabic while preserving every feature, setting, screen, button, design element, and behavior.
 
-## Original APK
-- File: `SL 2.2.apk`
-- Package contents extracted for inspection.
-- Original APK preserved unchanged.
+## APK identified
+- App: `SL`
+- Package: `com.skyn11x.sl`
+- Version: `2.2` (version code `4`)
+- Minimum Android: API 24
+- Target Android: API 36
 
-## Requirements
-- Translate English and Russian interface text into clear Iraqi Arabic.
-- Preserve every feature, setting, button, screen, visual style, and behavior.
-- Do not remove functionality or redesign the application.
+## Inspection findings
+- The APK container has been extracted and inspected.
+- The app contains 1,343 app-owned string resources in the default resource table.
+- Default app-owned strings are predominantly Russian; English variants exist.
+- No Arabic variants were found for the app-owned strings.
+- The APK includes 5,601 infrared database files and native libraries for four CPU architectures.
 
-## Current reverse-engineering status
-- APK ZIP container extracted successfully.
-- `classes.dex`, `resources.arsc`, binary Android manifest, assets, resources, and native libraries are present.
-- Resource decoding and DEX decompilation are still required before translation edits can safely be made.
+## Repository contents
+- `analysis/SL-2.2-APK-INSPECTION.md` — package and APK inspection report.
+- `localization/RESOURCE-INVENTORY.md` — string inventory and localization rules.
+
+## Important status
+This is not yet a decompiled Android Studio project and no APK changes have been made. The binary Android resources and DEX still need decoding with Android reverse-engineering tools before Arabic resources can be safely added and the APK rebuilt and signed. The original APK has been preserved unchanged.

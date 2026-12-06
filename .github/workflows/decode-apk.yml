@@ -51,7 +51,9 @@ jobs:
           for d in values values-en values-ru values-ar; do
             if [ -d "work/decoded/res/$d" ]; then
               mkdir -p "work/manual-source/$d"
-              find "work/decoded/res/$d" -maxdepth 1 -type f -name '*.xml' -exec cp {} "work/manual-source/$d/" \\;
+              for f in "work/decoded/res/$d"/*.xml; do
+              [ -f "$f" ] && cp "$f" "work/manual-source/$d/"
+            done
             fi
           done
           cp work/manual_translation_queue.txt work/manual-source/

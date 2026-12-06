@@ -1,20 +1,26 @@
-name: فحص موارد التعريب العربي SL 2.2
+name: بناء SL 2.2 بالعربية
 
 on:
   push:
     branches: [main]
     paths:
-      - 'scripts/extract_strings.py'
-      - '.github/workflows/decode-apk.yml'
+      - 'res/**'
+      - 'AndroidManifest.xml'
+      - 'classes*.dex'
+      - 'resources.arsc'
+      - 'assets/**'
+      - 'lib/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  extract:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: تنزيل ملفات المستودع
         uses: actions/checkout@v4
@@ -25,8 +31,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: تثبيت apktool
+      - name: تثبيت أدوات البناء
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zipalign apksigner aapt
           curl -L --fail -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar
           java -jar apktool.jar --version
 
@@ -36,29 +44,25 @@ jobs:
           zip -qr work/source.apk . -x '.git/*' '.github/*' 'work/*' 'README.md' 'scripts/*' '*.md' '*.yml'
           test -s work/source.apk
 
-      - name: فك APK واستخراج كل النصوص
+      - name: فك التطبيق واستخراج موارده
         run: |
           java -jar apktool.jar d work/source.apk -f -o work/decoded --no-src || java -jar apktool.jar d work/source.apk -f -o work/decoded
           python3 scripts/extract_strings.py work/decoded
-          echo "=== Summary ==="
-          head -8 work/manual_translation_queue.txt
-          echo "=== Queue size ==="
-          wc -l work/manual_translation_queue.txt
 
-      - name: تجهيز ملفات النصوص الأصلية للترجمة اليدوية
+      - name: حفظ نسخة من النصوص الأصلية للمراجعة
         run: |
           mkdir -p work/manual-source
           for d in values values-en values-ru values-ar; do
             if [ -d "work/decoded/res/$d" ]; then
               mkdir -p "work/manual-source/$d"
               for f in "work/decoded/res/$d"/*.xml; do
-              [ -f "$f" ] && cp "$f" "work/manual-source/$d/"
-            done
+                [ -f "$f" ] && cp "$f" "work/manual-source/$d/"
+              done
             fi
           done
           cp work/manual_translation_queue.txt work/manual-source/
 
-      - name: استخراج مفاتيح النصوص التي ما زالت تحتاج ترجمة
+      - name: حصر المفاتيح غير الموجودة في قاموس التعريب
         run: |
           python3 - <<'PY'
           import importlib.util
@@ -81,20 +85,81 @@ jobs:
                   if key not in mod.KEY_TRANSLATIONS and value not in mod.TRANSLATIONS and not mod.should_skip(value):
                       gaps.append(f"{folder} | {key} | {value}")
           Path("work/manual-source/manual_translation_gaps.txt").write_text("\n".join(gaps) + "\n", encoding="utf-8")
-          print(f"Untranslated app string keys: {len(gaps)}")
+          print(f"Remaining technical/unmapped strings: {len(gaps)}")
           PY
 
-      - name: تجربة التعريب اليدوي وحصر النصوص المتبقية
+      - name: تطبيق التعريب العراقي وإنشاء موارد RTL
         run: |
           python3 scripts/localize_arabic.py work/decoded
           cp work/localization_report.txt work/manual-source/
-          echo "=== Localization coverage ==="
+          echo "=== Localization summary ==="
           head -10 work/localization_report.txt
 
-      - name: رفع ملفات النصوص وتقرير التعريب
+      - name: إعادة بناء التطبيق
+        run: |
+          java -jar apktool.jar b work/decoded -o work/rebuilt.apk --use-aapt2 || java -jar apktool.jar b work/decoded -o work/rebuilt.apk
+          test -s work/rebuilt.apk
+          echo "Rebuilt APK: $(du -h work/rebuilt.apk | cut -f1)"
+
+      - name: ضبط محاذاة APK
+        run: |
+          zipalign -v 4 work/rebuilt.apk work/aligned.apk
+          test -s work/aligned.apk
+
+      - name: إنشاء مفتاح توقيع
+        run: |
+          keytool -genkeypair -alias sl-arabic -keyalg RSA -keysize 2048 -validity 10000 \
+            -keystore work/release.keystore -storepass sl-arabic-2024 -keypass sl-arabic-2024 \
+            -dname "CN=SL Arabic, OU=Dev, O=SL, L=Baghdad, ST=Baghdad, C=IQ" -noprompt
+
+      - name: توقيع APK
+        run: |
+          cp work/aligned.apk work/SL-2.2-Arabic-signed.apk
+          apksigner sign --ks work/release.keystore --ks-key-alias sl-arabic \
+            --ks-pass pass:sl-arabic-2024 --key-pass pass:sl-arabic-2024 \
+            work/SL-2.2-Arabic-signed.apk
+
+      - name: التحقق من APK النهائي
+        run: |
+          apksigner verify --verbose work/SL-2.2-Arabic-signed.apk
+          zipalign -c 4 work/SL-2.2-Arabic-signed.apk
+          aapt dump badging work/SL-2.2-Arabic-signed.apk | grep -E "^package|^sdkVersion|^targetSdkVersion"
+          sha256sum work/SL-2.2-Arabic-signed.apk
+          du -h work/SL-2.2-Arabic-signed.apk
+
+      - name: رفع ملف APK
         uses: actions/upload-artifact@v4
         with:
-          name: SL-2.2-manual-translation-source
-          path: work/manual-source/
+          name: SL-2.2-Arabic-signed
+          path: work/SL-2.2-Arabic-signed.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: رفع تقرير التعريب
+        uses: actions/upload-artifact@v4
+        with:
+          name: SL-2.2-Arabic-localization-report
+          path: |
+            work/manual-source/localization_report.txt
+            work/manual-source/manual_translation_gaps.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: نشر الإصدار النهائي
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: arabic-v2.2-${{ github.run_number }}
+          name: "SL 2.2 عربي — إصدار ${{ github.run_number }}"
+          body: |
+            ## SL 2.2 — الواجهة العربية
+            - واجهة عربية مع دعم اتجاه RTL
+            - الحفاظ على ملفات التطبيق ووظائفه الأصلية
+            - تم التحقق من توقيع APK ومحاذاته
+            - اسم الحزمة: com.skyn11x.sl
+
+            ملاحظة: تم توقيع هذه النسخة بمفتاح جديد. قد تحتاج إلى إزالة النسخة السابقة قبل التثبيت.
+          files: work/SL-2.2-Arabic-signed.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

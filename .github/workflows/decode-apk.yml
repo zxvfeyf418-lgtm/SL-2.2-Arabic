@@ -1,0 +1,56 @@
+name: تجهيز ملفات التطبيق للتحليل والتعريب
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'AndroidManifest.xml'
+      - 'classes*.dex'
+      - 'resources.arsc'
+      - 'res/**'
+      - 'assets/**'
+      - 'lib/**'
+
+permissions:
+  contents: read
+
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - name: تنزيل ملفات المستودع
+        uses: actions/checkout@v4
+
+      - name: إعداد جافا
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: تجهيز APK من الملفات المستخرجة
+        shell: bash
+        run: |
+          mkdir -p work
+          zip -qr work/source.apk . \
+            -x '.git/*' '.github/*' 'work/*' 'README.md' 'GITHUB-BUILD.md'
+
+      - name: تنزيل أداة فك وتركيب APK
+        shell: bash
+        run: |
+          curl -L --fail -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/latest/download/apktool_2.11.1.jar
+          java -jar apktool.jar --version
+
+      - name: فك موارد التطبيق
+        shell: bash
+        run: |
+          java -jar apktool.jar d work/source.apk -f -o work/decoded
+          test -f work/decoded/AndroidManifest.xml
+          find work/decoded/res -maxdepth 2 -type f | head -100
+
+      - name: حفظ الملفات المفكوكة للفحص
+        uses: actions/upload-artifact@v4
+        with:
+          name: sl-2.2-decoded-resources
+          path: work/decoded/
+          if-no-files-found: error
+          retention-days: 7

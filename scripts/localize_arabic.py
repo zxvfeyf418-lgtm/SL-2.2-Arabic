@@ -1469,25 +1469,38 @@ def main():
  if res.exists():
   # Build Arabic resources from the default resource set, then translate them.
   base=res/"values"; ar=res/"values-ar"
-  source_base=res/"values-en" if (res/"values-en").exists() else base
   ar.mkdir(exist_ok=True)
+  # Merge only translatable string resources. Keep existing Arabic translations,
+  # add missing English keys, then add remaining default keys. Never copy
+  # attrs/public/styles into values-ar because they are not locale resources.
+  def merge_translatable(source, target):
+   try:
+    src_tree=ET.parse(source); src_root=src_tree.getroot()
+    if target.exists():
+     dst_tree=ET.parse(target); dst_root=dst_tree.getroot()
+    else:
+     dst_root=ET.Element(src_root.tag,src_root.attrib); dst_tree=ET.ElementTree(dst_root)
+    existing=set()
+    for child in list(dst_root):
+     tag=child.tag.split("}")[-1]
+     existing.add((tag,child.get("name"),child.get("type")))
+    for child in list(src_root):
+     tag=child.tag.split("}")[-1]
+     if tag in ("string","plurals","string-array","array") or (tag=="item" and child.get("type") in ("string","array")):
+      ident=(tag,child.get("name"),child.get("type"))
+      if ident not in existing:
+       dst_root.append(__import__("copy").deepcopy(child)); existing.add(ident)
+    if len(dst_root):
+     ET.ElementTree(dst_root).write(target,encoding="utf-8",xml_declaration=True)
+   except Exception as exc:
+    ERRORS.append((str(source),str(exc)))
+  source_base=res/"values-en" if (res/"values-en").exists() else base
   if source_base.exists():
-   # Copy only translatable resources. Non-localized attrs/public/styles files
-   # must not be duplicated into values-ar or aapt2 reports conflicts.
    for source in source_base.glob("*.xml"):
-    try:
-     tree=ET.parse(source); original=tree.getroot()
-     root_xml=ET.Element(original.tag, original.attrib)
-     for child in list(original):
-      tag=child.tag.split("}")[-1]
-      if tag in ("string","plurals","string-array","array"):
-       root_xml.append(child)
-      elif tag=="item" and child.get("type") in ("string","array"):
-       root_xml.append(child)
-     if len(root_xml):
-      ET.ElementTree(root_xml).write(ar/source.name,encoding="utf-8",xml_declaration=True)
-    except Exception as exc:
-     ERRORS.append((str(source),str(exc)))
+    merge_translatable(source,ar/source.name)
+  if base.exists():
+   for source in base.glob("*.xml"):
+    merge_translatable(source,ar/source.name)
   # Translate Arabic resources and default resources. Default resources remain
   # as a fallback only when Android cannot select Arabic.
   xml_files=list(res.rglob("*.xml"))
@@ -1498,6 +1511,11 @@ def main():
   with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
    total+=sum(pool.map(process_values_xml,values_files))
    total+=sum(pool.map(process_layout_xml,layout_files))
+  # Make Arabic the default fallback too, so non-Arabic system locales do
+  # not expose the original Russian/English strings.
+  for filename in ("strings.xml","plurals.xml","arrays.xml"):
+   source=ar/filename
+   if source.exists(): shutil.copy2(source,base/filename)
   # Remove only locale-qualified language folders, preserving values/, values-night,
   # values-vNN, and all non-locale resource directories.
   locale=re.compile(r"^values-([a-z]{2,3})(?:-r[A-Z]{2})?$")

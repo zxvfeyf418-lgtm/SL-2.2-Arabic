@@ -33,6 +33,8 @@ jobs:
 
       - name: إعداد أدوات Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
 
       - name: تثبيت أدوات البناء
         run: |

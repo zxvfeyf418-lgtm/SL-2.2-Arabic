@@ -58,6 +58,32 @@ jobs:
           done
           cp work/manual_translation_queue.txt work/manual-source/
 
+      - name: استخراج مفاتيح النصوص التي ما زالت تحتاج ترجمة
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("localizer", "scripts/localize_arabic.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          root = Path("work/decoded/res")
+          gaps = []
+          for folder in ("values-en", "values"):
+              path = root / folder / "strings.xml"
+              if not path.exists():
+                  continue
+              for item in ET.parse(path).getroot():
+                  if item.tag != "string":
+                      continue
+                  key = item.get("name", "")
+                  value = item.text or ""
+                  if key not in mod.KEY_TRANSLATIONS and value not in mod.TRANSLATIONS and not mod.should_skip(value):
+                      gaps.append(f"{folder} | {key} | {value}")
+          Path("work/manual-source/manual_translation_gaps.txt").write_text("\n".join(gaps) + "\n", encoding="utf-8")
+          print(f"Untranslated app string keys: {len(gaps)}")
+          PY
+
       - name: تجربة التعريب اليدوي وحصر النصوص المتبقية
         run: |
           python3 scripts/localize_arabic.py work/decoded

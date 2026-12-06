@@ -292,6 +292,7 @@ KEY_TRANSLATIONS = {
  "camera_rtp_udp":"RTP عبر UDP",
  "camera_saved_delete_cd":"حذف الاقتران",
  "camera_saved_title":"عمليات الاقتران المحفوظة",
+ "camera_audit_import":"استيراد قائمة بيانات الدخول",
  "camera_audit_add_cd":"إضافة بيانات دخول",
  "camera_audit_checking":"جارٍ الفحص: %1$s",
  "camera_audit_custom":"بيانات مخصّصة",

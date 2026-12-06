@@ -6,7 +6,7 @@ Usage: python3 scripts/localize_arabic.py <decoded_apk_dir>
 Uses a public Google Translate endpoint as a best-effort fallback. All
 translations are reported for human review; technical tokens are protected.
 """
-import concurrent.futures, json, os, re, shutil, sys, urllib.parse, urllib.request
+import concurrent.futures, json, os, re, shutil, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -105,18 +105,12 @@ def should_skip(s):
 def translate_value(value):
  if not value or should_skip(value): return value
  stripped=value.strip()
- if stripped in TRANSLATIONS: return value.replace(stripped,TRANSLATIONS[stripped])
- if stripped in CACHE: return value.replace(stripped,CACHE[stripped])
- try:
-  translated=google_translate(stripped)
-  if not translated or translated==stripped or not has_arabic(translated):
-   SKIPPED.append(stripped); return value
-  CACHE[stripped]=translated
-  TRANSLATED.append((stripped,translated))
-  return value.replace(stripped,translated)
- except Exception as exc:
-  ERRORS.append((stripped,str(exc)))
-  return value
+ if stripped in TRANSLATIONS:
+  return value.replace(stripped,TRANSLATIONS[stripped])
+ # No machine translation: leave unknown strings unchanged and record them
+ # so they can be translated deliberately in a reviewed Arabic dictionary.
+ SKIPPED.append(stripped)
+ return value
 
 def process_values_xml(path):
  count=0

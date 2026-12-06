@@ -6,7 +6,7 @@ Usage: python3 scripts/localize_arabic.py <decoded_apk_dir>
 Uses a public Google Translate endpoint as a best-effort fallback. All
 translations are reported for human review; technical tokens are protected.
 """
-import json, os, re, shutil, sys, time, urllib.parse, urllib.request
+import concurrent.futures, json, os, re, shutil, sys, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -113,7 +113,6 @@ def translate_value(value):
    SKIPPED.append(stripped); return value
   CACHE[stripped]=translated
   TRANSLATED.append((stripped,translated))
-  time.sleep(0.08)
   return value.replace(stripped,translated)
  except Exception as exc:
   ERRORS.append((stripped,str(exc)))
@@ -166,21 +165,28 @@ def process_layout_xml(path):
 
 def process_smali(smali_dirs):
  count=0
- pattern=re.compile(r'(?m)^(\s*const-string(?:/jumbo)?\s+[^,]+,\s*")((?:[^"\\]|\\.)*)(")')
- for directory in smali_dirs:
-  for path in directory.rglob("*.smali"):
-   try:
-    original=path.read_text(encoding="utf-8",errors="replace")
-    def repl(m):
-     nonlocal count
-     old=m.group(2)
-     if should_skip(old): return m.group(0)
-     new=translate_value(old)
-     if new!=old: count+=1; return m.group(1)+new+m.group(3)
-     return m.group(0)
-    updated=pattern.sub(repl,original)
-    if updated!=original: path.write_text(updated,encoding="utf-8")
-   except Exception as exc: ERRORS.append((str(path),str(exc)))
+ pattern=re.compile(r'(?m)^(\\s*const-string(?:/jumbo)?\\s+[^,]+,\\s*")((?:[^"\\\\]|\\\\.)*)(")')
+ files=[p for directory in smali_dirs for p in directory.rglob("*.smali")]
+ def process_one(path):
+  local_count=0
+  try:
+   original=path.read_text(encoding="utf-8",errors="replace")
+   def repl(m):
+    nonlocal local_count
+    old=m.group(2)
+    if should_skip(old): return m.group(0)
+    new=translate_value(old)
+    if new!=old:
+     local_count+=1
+     return m.group(1)+new+m.group(3)
+    return m.group(0)
+   updated=pattern.sub(repl,original)
+   if updated!=original: path.write_text(updated,encoding="utf-8")
+  except Exception as exc: ERRORS.append((str(path),str(exc)))
+  return local_count
+ workers=max(4,min(24,int(os.environ.get("LOCALIZE_WORKERS","12"))))
+ with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+  count=sum(pool.map(process_one,files))
  return count
 
 def main():
@@ -199,11 +205,14 @@ def main():
     if not target.exists(): shutil.copy2(source,target)
   # Translate Arabic resources and default resources. Default resources remain
   # as a fallback only when Android cannot select Arabic.
-  for path in list(res.rglob("*.xml")):
-   if path.parent.name.startswith("values"):
-    total+=process_values_xml(path)
-   elif any(x in path.parts for x in ("layout","menu","xml","navigation")):
-    total+=process_layout_xml(path)
+  xml_files=list(res.rglob("*.xml"))
+  values_files=[p for p in xml_files if p.parent.name.startswith("values")]
+  layout_files=[p for p in xml_files if p not in values_files and any(x in p.parts for x in ("layout","menu","xml","navigation"))]
+  workers=max(4,min(24,int(os.environ.get("LOCALIZE_WORKERS","12"))))
+  # Translate independent resource files concurrently to reduce network wait.
+  with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+   total+=sum(pool.map(process_values_xml,values_files))
+   total+=sum(pool.map(process_layout_xml,layout_files))
   # Remove only locale-qualified language folders, preserving values/, values-night,
   # values-vNN, and all non-locale resource directories.
   locale=re.compile(r"^values-([a-z]{2,3})(?:-r[A-Z]{2})?$")

@@ -141,17 +141,33 @@ jobs:
           zipalign -P 16 -f -v 4 work/rebuilt.apk work/aligned.apk
           test -s work/aligned.apk
 
-      - name: إنشاء مفتاح توقيع
+      - name: استعادة مفتاح التوقيع الثابت
+        env:
+          SL_KEYSTORE_BASE64: ${{ secrets.SL_KEYSTORE_BASE64 }}
+          SL_STORE_PASSWORD: ${{ secrets.SL_STORE_PASSWORD }}
+          SL_KEY_ALIAS: ${{ secrets.SL_KEY_ALIAS }}
+          SL_KEY_PASSWORD: ${{ secrets.SL_KEY_PASSWORD }}
         run: |
-          keytool -genkeypair -alias sl-arabic -keyalg RSA -keysize 2048 -validity 10000 \
-            -keystore work/release.keystore -storepass sl-arabic-2024 -keypass sl-arabic-2024 \
-            -dname "CN=SL Arabic, OU=Dev, O=SL, L=Baghdad, ST=Baghdad, C=IQ" -noprompt
+          set -euo pipefail
+          test -n "$SL_KEYSTORE_BASE64" || { echo "Missing SL_KEYSTORE_BASE64 secret"; exit 1; }
+          test -n "$SL_STORE_PASSWORD" || { echo "Missing SL_STORE_PASSWORD secret"; exit 1; }
+          test -n "$SL_KEY_ALIAS" || { echo "Missing SL_KEY_ALIAS secret"; exit 1; }
+          test -n "$SL_KEY_PASSWORD" || { echo "Missing SL_KEY_PASSWORD secret"; exit 1; }
+          mkdir -p work
+          printf '%s' "$SL_KEYSTORE_BASE64" | base64 --decode > work/release.keystore
+          test -s work/release.keystore
+          keytool -list -keystore work/release.keystore -storepass "$SL_STORE_PASSWORD" -alias "$SL_KEY_ALIAS"
 
       - name: توقيع APK
+        env:
+          SL_STORE_PASSWORD: ${{ secrets.SL_STORE_PASSWORD }}
+          SL_KEY_ALIAS: ${{ secrets.SL_KEY_ALIAS }}
+          SL_KEY_PASSWORD: ${{ secrets.SL_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           cp work/aligned.apk work/SL-2.2-Arabic-signed.apk
-          apksigner sign --ks work/release.keystore --ks-key-alias sl-arabic \
-            --ks-pass pass:sl-arabic-2024 --key-pass pass:sl-arabic-2024 \
+          apksigner sign --ks work/release.keystore --ks-key-alias "$SL_KEY_ALIAS" \
+            --ks-pass env:SL_STORE_PASSWORD --key-pass env:SL_KEY_PASSWORD \
             work/SL-2.2-Arabic-signed.apk
 
       - name: التحقق من APK النهائي

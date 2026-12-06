@@ -101,7 +101,7 @@ jobs:
           echo "=== Localization summary ==="
           head -10 work/localization_report.txt
 
-      - name: تجهيز مكتبات Android الأصلية للتثبيت
+      - name: تجهيز موارد Android الأصلية للتثبيت
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -109,16 +109,18 @@ jobs:
           lines = p.read_text(encoding='utf-8').splitlines()
           start = next((i for i, line in enumerate(lines) if line.strip() == 'doNotCompress:'), None)
           if start is None:
-              lines.extend(['doNotCompress:', '- so'])
+              lines.extend(['doNotCompress:', '- so', '- arsc'])
           else:
               end = start + 1
               while end < len(lines) and (not lines[end].strip() or lines[end].startswith((' ', '-'))):
                   end += 1
               block = lines[start:end]
-              if not any(line.strip().lstrip('-').strip() == 'so' for line in block[1:]):
-                  lines.insert(end, '- so')
+              for extension in ('so', 'arsc'):
+                  if not any(line.strip().lstrip('-').strip() == extension for line in block[1:]):
+                      lines.insert(end, '- ' + extension)
+                      end += 1
           p.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-          print('Added .so to Apktool doNotCompress')
+          print('Configured Apktool to store .so and resources.arsc uncompressed')
           PY
 
       - name: إعادة بناء التطبيق
@@ -130,15 +132,22 @@ jobs:
           import zipfile
           p = "work/rebuilt.apk"
           with zipfile.ZipFile(p) as z:
-              compressed = [i.filename for i in z.infolist() if i.filename.endswith(".so") and i.compress_type != zipfile.ZIP_STORED]
-          if compressed:
-              raise SystemExit("Native libraries are still compressed: " + ", ".join(compressed[:10]))
-          print("All native libraries are stored uncompressed")
+              bad = [i.filename for i in z.infolist()
+                     if (i.filename.endswith(".so") or i.filename == "resources.arsc")
+                     and i.compress_type != zipfile.ZIP_STORED]
+          if bad:
+              raise SystemExit("Required APK entries are compressed: " + ", ".join(bad[:10]))
+          with zipfile.ZipFile(p) as z:
+              names = z.namelist()
+              if "resources.arsc" not in names:
+                  raise SystemExit("resources.arsc is missing from rebuilt APK")
+          print("resources.arsc and native libraries are stored uncompressed")
           PY
 
       - name: ضبط محاذاة APK
         run: |
-          zipalign -P 16 -f -v 4 work/rebuilt.apk work/aligned.apk
+          zipalign -f -v 4 work/rebuilt.apk work/aligned.apk
+          zipalign -c 4 work/aligned.apk
           test -s work/aligned.apk
 
       - name: استعادة مفتاح التوقيع الثابت
@@ -172,8 +181,20 @@ jobs:
 
       - name: التحقق من APK النهائي
         run: |
+          set -euo pipefail
           apksigner verify --verbose work/SL-2.2-Arabic-signed.apk
-          zipalign -c -P 16 4 work/SL-2.2-Arabic-signed.apk
+          zipalign -c 4 work/SL-2.2-Arabic-signed.apk
+          python3 - <<'PY'
+          import zipfile
+          p = "work/SL-2.2-Arabic-signed.apk"
+          with zipfile.ZipFile(p) as z:
+              info = z.getinfo("resources.arsc")
+              if info.compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit("Final APK resources.arsc is compressed")
+              if info.header_offset % 4:
+                  raise SystemExit("Final APK resources.arsc is not 4-byte aligned")
+              print(f"Final resources.arsc: stored, offset={info.header_offset}, 4-byte aligned")
+          PY
           aapt dump badging work/SL-2.2-Arabic-signed.apk | grep -E "^package|^sdkVersion|^targetSdkVersion"
           sha256sum work/SL-2.2-Arabic-signed.apk
           du -h work/SL-2.2-Arabic-signed.apk
@@ -205,10 +226,10 @@ jobs:
             ## SL 2.2 — الواجهة العربية
             - واجهة عربية مع دعم اتجاه RTL
             - الحفاظ على ملفات التطبيق ووظائفه الأصلية
-            - تم التحقق من توقيع APK ومحاذاته
+            - تم التحقق من توقيع APK ومحاذاته وتخزين resources.arsc دون ضغط
             - اسم الحزمة: com.skyn11x.sl
 
-            ملاحظة: تم توقيع هذه النسخة بمفتاح جديد. قد تحتاج إلى إزالة النسخة السابقة قبل التثبيت.
+            ملاحظة: تم توقيع هذه النسخة بمفتاح ثابت. قد تحتاج إلى إزالة النسخة السابقة إذا كان توقيعها مختلفاً.
           files: work/SL-2.2-Arabic-signed.apk
           draft: false
           prerelease: false

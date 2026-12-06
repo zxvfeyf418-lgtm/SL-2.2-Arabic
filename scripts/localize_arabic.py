@@ -64,7 +64,7 @@ SKIP_RE = [
  r"^[A-Z0-9_./:+-]{2,}$", r"^[a-zA-Z0-9_.-]+\.(?:png|jpg|webp|ttf|otf|json|ir)$",
  r"^[a-zA-Z][a-zA-Z0-9+.-]*://",
 ]
-TOKEN_RE = re.compile(r"(%(?:\d+\\$)?[sdfox]|\\n|\\t|\\r|\\\\|\$\{[^}]+\}|<[^>]+>|https?://[^\s]+|@[a-zA-Z0-9_./+-]+|\{[^}]+\})")
+TOKEN_RE = re.compile(r"(%(?:\d+\$)?[sdfox]|\\n|\\t|\\r|\\\\|\$\{[^}]+\}|<[^>]+>|https?://[^\s]+|@[a-zA-Z0-9_./+-]+|\{[^}]+\})")
 CACHE = {}
 TRANSLATED = []
 SKIPPED = []

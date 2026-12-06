@@ -25,15 +25,13 @@ jobs:
           sudo apt-get install -y apktool
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Install Android build tools
-        uses: android-actions/setup-android@v3
-
       - name: Verify inputs and build tools
         run: |
           test -f "input/SL 2.2.apk" || { echo "::error::Upload the original APK to input/SL 2.2.apk first."; exit 1; }
           test -f "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file is missing."; exit 1; }
           grep -q '<string[[:space:]]' "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file has no translations yet."; exit 1; }
           apktool --version
+          yes | sdkmanager --licenses
           sdkmanager "build-tools;35.0.0"
           apksigner --version
 

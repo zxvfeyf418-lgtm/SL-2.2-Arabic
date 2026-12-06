@@ -45,10 +45,21 @@ jobs:
           echo "=== Queue size ==="
           wc -l work/manual_translation_queue.txt
 
-      - name: رفع قائمة النصوص للمراجعة اليدوية
+      - name: تجهيز ملفات النصوص الأصلية للترجمة اليدوية
+        run: |
+          mkdir -p work/manual-source
+          for d in values values-en values-ru values-ar; do
+            if [ -d "work/decoded/res/$d" ]; then
+              mkdir -p "work/manual-source/$d"
+              find "work/decoded/res/$d" -maxdepth 1 -type f -name '*.xml' -exec cp {} "work/manual-source/$d/" \\;
+            fi
+          done
+          cp work/manual_translation_queue.txt work/manual-source/
+
+      - name: رفع ملفات النصوص للمراجعة والترجمة
         uses: actions/upload-artifact@v4
         with:
-          name: SL-2.2-manual-translation-queue
-          path: work/manual_translation_queue.txt
+          name: SL-2.2-manual-translation-source
+          path: work/manual-source/
           if-no-files-found: error
           retention-days: 30

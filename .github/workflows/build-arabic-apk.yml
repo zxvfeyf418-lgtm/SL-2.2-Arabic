@@ -19,24 +19,37 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Android reverse-engineering tools
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install APK decoding tools
         run: |
           sudo apt-get update
           sudo apt-get install -y apktool
+          sdkmanager --install "platform-tools" "build-tools;35.0.0" "platforms;android-35"
           echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
 
-      - name: Verify inputs and build tools
+      - name: Verify inputs and tools
+        shell: bash
         run: |
-          test -f "input/SL 2.2.apk" || { echo "::error::Upload the original APK to input/SL 2.2.apk first."; exit 1; }
-          test -f "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file is missing."; exit 1; }
-          grep -q '<string[[:space:]]' "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file has no translations yet."; exit 1; }
+          set -euo pipefail
+          test -s "input/SL 2.2.apk" || { echo "::error::Missing original APK: input/SL 2.2.apk"; exit 1; }
+          test -s "localization/res/values-ar/strings.xml" || { echo "::error::Missing Arabic strings XML"; exit 1; }
+          grep -Eq '<string[[:space:]]' "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings XML is still empty"; exit 1; }
           apktool --version
-          yes | sdkmanager --licenses
-          sdkmanager "build-tools;35.0.0"
-          apksigner --version
+          apksigner version
+          zipalign -h >/dev/null 2>&1 || true
 
-      - name: Decode, overlay Arabic resources, and rebuild
+      - name: Decode and rebuild with Arabic resources
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p build
           apktool d -f "input/SL 2.2.apk" -o build/decoded
           mkdir -p build/decoded/res/values-ar
@@ -44,7 +57,9 @@ jobs:
           apktool b build/decoded -o "build/SL-2.2-Arabic-unsigned.apk"
 
       - name: Align and sign APK
+        shell: bash
         run: |
+          set -euo pipefail
           keytool -genkeypair -v \
             -keystore build/sl-arabic-release.keystore \
             -storepass android -keypass android \

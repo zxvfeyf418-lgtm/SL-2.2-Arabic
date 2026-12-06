@@ -1283,7 +1283,10 @@ def should_skip(s):
 
 def translate_value(value, key=None):
  if key and key in KEY_TRANSLATIONS:
-  return KEY_TRANSLATIONS[key]
+  translated=KEY_TRANSLATIONS[key]
+  if translated != value:
+   TRANSLATED.append((key, value, translated))
+  return translated
  if not value or should_skip(value): return value
  stripped=value.strip()
  if stripped in TRANSLATIONS:
@@ -1421,8 +1424,10 @@ def main():
   (xml/"locales_config.xml").write_text('<?xml version="1.0" encoding="utf-8"?>\n<locale-config xmlns:android="http://schemas.android.com/apk/res/android"><locale android:name="ar"/></locale-config>\n',encoding="utf-8")
  smali_count=process_smali(list(root.glob("smali*")))
  report=root.parent/"localization_report.txt"
+ TRANSLATED[:] = list(dict.fromkeys(TRANSLATED))
+ SKIPPED[:] = list(dict.fromkeys(SKIPPED))
  lines=["SL 2.2 — تقرير التعريب","="*45,f"Translated resource values/layout attributes: {total}",f"Translated Smali literals: {smali_count}",f"Unique translated strings: {len(TRANSLATED)}",f"Untranslated strings: {len(SKIPPED)}",f"Errors: {len(ERRORS)}",""]
- lines += ["TRANSLATED:"]+[f"- {a} => {b}" for a,b in TRANSLATED]
+ lines += ["TRANSLATED:"]+[f"- {key}: {old} => {new}" for key,old,new in TRANSLATED]
  lines += ["UNTRANSLATED (review required):"]+[f"- {s}" for s in SKIPPED]
  lines += ["ERRORS:"]+[f"- {a}: {b}" for a,b in ERRORS]
  report.write_text("\n".join(lines),encoding="utf-8")

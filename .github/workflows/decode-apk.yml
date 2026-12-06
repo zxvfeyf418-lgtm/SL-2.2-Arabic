@@ -185,15 +185,21 @@ jobs:
           apksigner verify --verbose work/SL-2.2-Arabic-signed.apk
           zipalign -c 4 work/SL-2.2-Arabic-signed.apk
           python3 - <<'PY'
-          import zipfile
+          import struct, zipfile
           p = "work/SL-2.2-Arabic-signed.apk"
-          with zipfile.ZipFile(p) as z:
+          with zipfile.ZipFile(p) as z, open(p, "rb") as f:
               info = z.getinfo("resources.arsc")
               if info.compress_type != zipfile.ZIP_STORED:
                   raise SystemExit("Final APK resources.arsc is compressed")
-              if info.header_offset % 4:
-                  raise SystemExit("Final APK resources.arsc is not 4-byte aligned")
-              print(f"Final resources.arsc: stored, offset={info.header_offset}, 4-byte aligned")
+              f.seek(info.header_offset)
+              header = f.read(30)
+              if len(header) != 30 or header[:4] != b"PK\\x03\\x04":
+                  raise SystemExit("Invalid local ZIP header for resources.arsc")
+              name_len, extra_len = struct.unpack_from("<HH", header, 26)
+              data_offset = info.header_offset + 30 + name_len + extra_len
+              if data_offset % 4:
+                  raise SystemExit(f"Final APK resources.arsc data is not 4-byte aligned: {data_offset}")
+              print(f"Final resources.arsc: stored, data offset={data_offset}, 4-byte aligned")
           PY
           aapt dump badging work/SL-2.2-Arabic-signed.apk | grep -E "^package|^sdkVersion|^targetSdkVersion"
           sha256sum work/SL-2.2-Arabic-signed.apk

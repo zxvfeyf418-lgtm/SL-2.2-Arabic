@@ -3,8 +3,7 @@
 """Arabic localization for an Apktool-decoded Android application.
 
 Usage: python3 scripts/localize_arabic.py <decoded_apk_dir>
-Uses a public Google Translate endpoint as a best-effort fallback. All
-translations are reported for human review; technical tokens are protected.
+Uses a reviewed manual Arabic dictionary only. Unknown strings are reported for manual translation; technical tokens are preserved.
 """
 import concurrent.futures, json, os, re, shutil, sys
 import xml.etree.ElementTree as ET
@@ -194,9 +193,22 @@ def main():
   base=res/"values"; ar=res/"values-ar"
   ar.mkdir(exist_ok=True)
   if base.exists():
+   # Copy only translatable resources. Non-localized attrs/public/styles files
+   # must not be duplicated into values-ar or aapt2 reports conflicts.
    for source in base.glob("*.xml"):
-    target=ar/source.name
-    if not target.exists(): shutil.copy2(source,target)
+    try:
+     tree=ET.parse(source); original=tree.getroot()
+     root_xml=ET.Element(original.tag, original.attrib)
+     for child in list(original):
+      tag=child.tag.split("}")[-1]
+      if tag in ("string","plurals","string-array","array"):
+       root_xml.append(child)
+      elif tag=="item" and child.get("type") in ("string","array"):
+       root_xml.append(child)
+     if len(root_xml):
+      ET.ElementTree(root_xml).write(ar/source.name,encoding="utf-8",xml_declaration=True)
+    except Exception as exc:
+     ERRORS.append((str(source),str(exc)))
   # Translate Arabic resources and default resources. Default resources remain
   # as a fallback only when Android cannot select Arabic.
   xml_files=list(res.rglob("*.xml"))

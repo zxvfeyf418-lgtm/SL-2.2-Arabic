@@ -52,7 +52,10 @@ jobs:
 
       - name: فك التطبيق واستخراج موارده
         run: |
-          java -jar apktool.jar d work/source.apk -f -o work/decoded --no-src || java -jar apktool.jar d work/source.apk -f -o work/decoded
+          java -jar apktool.jar d work/source.apk -f -o work/decoded
+          echo '=== Application launch and integrity references ==='
+          grep -nE '<application|<activity|MAIN|LAUNCHER|localeConfig|supportsRtl' work/decoded/AndroidManifest.xml | head -100 || true
+          grep -RniE 'security_integrity|GET_SIGNING_CERTIFICATES|GET_SIGNATURES|SigningInfo|checkSignatures|hasSigningCertificate|MessageDigest|signatures' work/decoded/smali* 2>/dev/null | head -160 || true
           python3 scripts/extract_strings.py work/decoded
 
       - name: حفظ نسخة من النصوص الأصلية للمراجعة

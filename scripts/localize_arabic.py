@@ -32,7 +32,7 @@ IRAQI = {
     "Check the connection and try again.": "تأكد من الاتصال وجرّب مرة ثانية.",
     "Connect to Wi-Fi and try again.": "اتصل بالـ Wi-Fi وجرّب مرة ثانية.",
 }
-PLACEHOLDER = re.compile(r"(%(?:\\d+\\$)?[-#+ 0,(]*\\d*(?:\\.\\d+)?[a-zA-Z]|\\\\n|\\\\t|<[^>]+>)")
+PLACEHOLDER = re.compile(r"(%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z]|\\n|\\t|<[^>]+>)")
 
 def protect(s):
     saved = []

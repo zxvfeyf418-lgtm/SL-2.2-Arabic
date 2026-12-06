@@ -16,6 +16,13 @@ Goal: translate all English and Russian user-facing text into clear Iraqi Arabic
 - No Arabic variants were found for the app-owned strings.
 - The APK includes 5,601 infrared database files and native libraries for four CPU architectures.
 
+## GitHub build pipeline
+- `.github/workflows/build-arabic-apk.yml` — GitHub Actions workflow to decode, apply Arabic string resources, rebuild, align, sign, and upload the APK artifact.
+- `localization/res/values-ar/strings.xml` — Arabic Android string-resource template.
+- `GITHUB-BUILD.md` — instructions and current build limitations.
+
+The workflow is prepared but cannot produce the localized APK until the original APK is uploaded to `input/SL 2.2.apk` and the Arabic string translations are completed.
+
 ## Repository contents
 - `analysis/SL-2.2-APK-INSPECTION.md` — package and APK inspection report.
 - `localization/RESOURCE-INVENTORY.md` — string inventory and localization rules.

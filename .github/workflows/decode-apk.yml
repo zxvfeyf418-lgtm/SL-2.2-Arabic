@@ -38,7 +38,7 @@ jobs:
       - name: تنزيل أداة فك وتركيب APK
         shell: bash
         run: |
-          curl -L --fail -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/latest/download/apktool_2.11.1.jar
+          curl -L --fail -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar
           java -jar apktool.jar --version
 
       - name: فك موارد التطبيق

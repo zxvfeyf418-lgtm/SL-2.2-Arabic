@@ -58,7 +58,14 @@ jobs:
           done
           cp work/manual_translation_queue.txt work/manual-source/
 
-      - name: رفع ملفات النصوص للمراجعة والترجمة
+      - name: تجربة التعريب اليدوي وحصر النصوص المتبقية
+        run: |
+          python3 scripts/localize_arabic.py work/decoded
+          cp work/localization_report.txt work/manual-source/
+          echo "=== Localization coverage ==="
+          head -10 work/localization_report.txt
+
+      - name: رفع ملفات النصوص وتقرير التعريب
         uses: actions/upload-artifact@v4
         with:
           name: SL-2.2-manual-translation-source

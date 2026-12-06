@@ -1,0 +1,69 @@
+name: Build SL 2.2 Arabic APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "input/SL 2.2.apk"
+      - "localization/res/**"
+      - "scripts/build.sh"
+      - ".github/workflows/build-arabic-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Android reverse-engineering tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Install Android build tools
+        uses: android-actions/setup-android@v3
+
+      - name: Verify inputs and build tools
+        run: |
+          test -f "input/SL 2.2.apk" || { echo "::error::Upload the original APK to input/SL 2.2.apk first."; exit 1; }
+          test -f "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file is missing."; exit 1; }
+          grep -q '<string[[:space:]]' "localization/res/values-ar/strings.xml" || { echo "::error::Arabic strings file has no translations yet."; exit 1; }
+          apktool --version
+          sdkmanager "build-tools;35.0.0"
+          apksigner --version
+
+      - name: Decode, overlay Arabic resources, and rebuild
+        run: |
+          mkdir -p build
+          apktool d -f "input/SL 2.2.apk" -o build/decoded
+          mkdir -p build/decoded/res/values-ar
+          cp "localization/res/values-ar/strings.xml" build/decoded/res/values-ar/strings.xml
+          apktool b build/decoded -o "build/SL-2.2-Arabic-unsigned.apk"
+
+      - name: Align and sign APK
+        run: |
+          keytool -genkeypair -v \
+            -keystore build/sl-arabic-release.keystore \
+            -storepass android -keypass android \
+            -alias slarabic -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=SL Arabic Build, OU=Localization, O=Community, L=Karbala, ST=Karbala, C=IQ"
+          zipalign -f -v 4 "build/SL-2.2-Arabic-unsigned.apk" "build/SL-2.2-Arabic-aligned.apk"
+          apksigner sign \
+            --ks build/sl-arabic-release.keystore \
+            --ks-pass pass:android --key-pass pass:android \
+            --out "build/SL-2.2-Arabic-Iraq.apk" \
+            "build/SL-2.2-Arabic-aligned.apk"
+          apksigner verify --verbose --print-certs "build/SL-2.2-Arabic-Iraq.apk"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SL-2.2-Arabic-Iraq
+          path: build/SL-2.2-Arabic-Iraq.apk
+          if-no-files-found: error
+          retention-days: 30

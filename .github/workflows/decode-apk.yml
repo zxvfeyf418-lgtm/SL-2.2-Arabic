@@ -95,15 +95,44 @@ jobs:
           echo "=== Localization summary ==="
           head -10 work/localization_report.txt
 
+      - name: تجهيز مكتبات Android الأصلية للتثبيت
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('work/decoded/apktool.yml')
+          lines = p.read_text(encoding='utf-8').splitlines()
+          start = next((i for i, line in enumerate(lines) if line.strip() == 'doNotCompress:'), None)
+          if start is None:
+              lines.extend(['doNotCompress:', '- so'])
+          else:
+              end = start + 1
+              while end < len(lines) and (not lines[end].strip() or lines[end].startswith((' ', '-'))):
+                  end += 1
+              block = lines[start:end]
+              if not any(line.strip().lstrip('-').strip() == 'so' for line in block[1:]):
+                  lines.insert(end, '- so')
+          p.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('Added .so to Apktool doNotCompress')
+          PY
+
       - name: إعادة بناء التطبيق
         run: |
           java -jar apktool.jar b work/decoded -o work/rebuilt.apk --use-aapt2 || java -jar apktool.jar b work/decoded -o work/rebuilt.apk
           test -s work/rebuilt.apk
           echo "Rebuilt APK: $(du -h work/rebuilt.apk | cut -f1)"
+          python3 - <<'PY'
+          import zipfile
+          p = "work/rebuilt.apk"
+          with zipfile.ZipFile(p) as z:
+              compressed = [i.filename for i in z.infolist() if i.filename.endswith(".so") and i.compress_type != zipfile.ZIP_STORED]
+          if compressed:
+              raise SystemExit("Native libraries are still compressed: " + ", ".join(compressed[:10]))
+          print("All native libraries are stored uncompressed")
+          PY
 
       - name: ضبط محاذاة APK
         run: |
-          zipalign -v 4 work/rebuilt.apk work/aligned.apk
+          zipalign -P 16 -f -v 4 work/rebuilt.apk work/aligned.apk
           test -s work/aligned.apk
 
       - name: إنشاء مفتاح توقيع
@@ -122,7 +151,7 @@ jobs:
       - name: التحقق من APK النهائي
         run: |
           apksigner verify --verbose work/SL-2.2-Arabic-signed.apk
-          zipalign -c 4 work/SL-2.2-Arabic-signed.apk
+          zipalign -c -P 16 4 work/SL-2.2-Arabic-signed.apk
           aapt dump badging work/SL-2.2-Arabic-signed.apk | grep -E "^package|^sdkVersion|^targetSdkVersion"
           sha256sum work/SL-2.2-Arabic-signed.apk
           du -h work/SL-2.2-Arabic-signed.apk

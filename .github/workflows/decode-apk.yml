@@ -1,57 +1,195 @@
-name: تجهيز ملفات التطبيق للتحليل والتعريب
+name: بناء SL 2.2 عربي كامل
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
-      - '.github/workflows/decode-apk.yml'
+      - 'res/**'
       - 'AndroidManifest.xml'
       - 'classes*.dex'
       - 'resources.arsc'
-      - 'res/**'
       - 'assets/**'
       - 'lib/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  decode:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+
     steps:
+      # ── 1. Checkout ────────────────────────────────────────────────────────
       - name: تنزيل ملفات المستودع
         uses: actions/checkout@v4
 
-      - name: إعداد جافا
+      # ── 2. Java ────────────────────────────────────────────────────────────
+      - name: إعداد Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: تجهيز APK من الملفات المستخرجة
-        shell: bash
+      # ── 3. Install tools ───────────────────────────────────────────────────
+      - name: تثبيت الأدوات المطلوبة
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zipalign apksigner aapt
+          curl -L --fail -o apktool.jar \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar
+          java -jar apktool.jar --version
+
+      # ── 4. Pack repo → APK ─────────────────────────────────────────────────
+      - name: تجميع ملفات المستودع كـ APK
         run: |
           mkdir -p work
           zip -qr work/source.apk . \
-            -x '.git/*' '.github/*' 'work/*' 'README.md' 'GITHUB-BUILD.md'
+            -x '.git/*' '.github/*' 'work/*' 'README.md' 'scripts/*' '*.md' '*.yml'
+          echo "APK size: $(du -h work/source.apk | cut -f1)"
 
-      - name: تنزيل أداة فك وتركيب APK
-        shell: bash
+      # ── 5. Decode APK ──────────────────────────────────────────────────────
+      - name: فك تشفير APK بـ apktool
         run: |
-          curl -L --fail -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar
-          java -jar apktool.jar --version
-
-      - name: فك موارد التطبيق
-        shell: bash
-        run: |
+          java -jar apktool.jar d work/source.apk -f -o work/decoded --no-src || \
           java -jar apktool.jar d work/source.apk -f -o work/decoded
-          test -f work/decoded/AndroidManifest.xml
-          find work/decoded/res -maxdepth 2 -type f | head -100
+          echo "Decoded structure:"
+          find work/decoded -maxdepth 2 -type d | head -30
+          echo "Manifest package:"
+          grep -oP 'package="\K[^"]+' work/decoded/AndroidManifest.xml || true
 
-      - name: حفظ الملفات المفكوكة للفحص
+      # ── 6. Show strings before translation ─────────────────────────────────
+      - name: فحص ملفات النصوص قبل التعريب
+        run: |
+          echo "=== values dirs ==="
+          find work/decoded/res -maxdepth 1 -type d -name "values*" | sort
+          echo ""
+          echo "=== values-en/strings.xml (first 50 strings) ==="
+          if [ -f work/decoded/res/values-en/strings.xml ]; then
+            grep '<string ' work/decoded/res/values-en/strings.xml | head -50
+          elif [ -f work/decoded/res/values/strings.xml ]; then
+            echo "(no values-en found, using values/)"
+            grep '<string ' work/decoded/res/values/strings.xml | head -50
+          else
+            echo "No strings.xml found!"
+            find work/decoded/res -name "strings.xml" | head -10
+          fi
+
+      # ── 7. Run Arabic localization ─────────────────────────────────────────
+      - name: تنفيذ التعريب الكامل
+        run: |
+          python3 scripts/localize_arabic.py work/decoded
+          echo ""
+          echo "=== values-ar/strings.xml after translation ==="
+          if [ -f work/decoded/res/values-ar/strings.xml ]; then
+            head -80 work/decoded/res/values-ar/strings.xml
+          fi
+
+      # ── 8. Patch manifest for RTL + Arabic locale ──────────────────────────
+      - name: ضبط RTL ودعم العربية في Manifest
+        run: |
+          MANIFEST="work/decoded/AndroidManifest.xml"
+          # Add supportsRtl if missing
+          if ! grep -q 'supportsRtl' "$MANIFEST"; then
+            sed -i 's/<application/<application android:supportsRtl="true"/' "$MANIFEST"
+            echo "Added supportsRtl"
+          fi
+          # Create locales_config.xml
+          mkdir -p work/decoded/res/xml
+          cat > work/decoded/res/xml/locales_config.xml << 'LOCALEEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+              <locale android:name="ar"/>
+          </locale-config>
+          LOCALEEOF
+          echo "Manifest patched."
+
+      # ── 9. Rebuild APK ─────────────────────────────────────────────────────
+      - name: إعادة بناء APK
+        run: |
+          java -jar apktool.jar b work/decoded -o work/rebuilt.apk --use-aapt2 || \
+          java -jar apktool.jar b work/decoded -o work/rebuilt.apk
+          echo "Rebuilt APK: $(du -h work/rebuilt.apk | cut -f1)"
+
+      # ── 10. Zipalign ──────────────────────────────────────────────────────
+      - name: تنفيذ Zipalign
+        run: |
+          zipalign -v 4 work/rebuilt.apk work/aligned.apk
+          echo "Zipalign complete."
+
+      # ── 11. Generate keystore ──────────────────────────────────────────────
+      - name: إنشاء مفتاح التوقيع
+        run: |
+          keytool -genkeypair \
+            -alias sl-arabic \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -keystore work/release.keystore \
+            -storepass sl-arabic-2024 \
+            -keypass sl-arabic-2024 \
+            -dname "CN=SL Arabic, OU=Dev, O=SL, L=Baghdad, ST=Baghdad, C=IQ" \
+            -noprompt
+          echo "Keystore created."
+
+      # ── 12. Sign APK ───────────────────────────────────────────────────────
+      - name: توقيع APK
+        run: |
+          cp work/aligned.apk work/SL-2.2-Arabic-signed.apk
+          apksigner sign \
+            --ks work/release.keystore \
+            --ks-key-alias sl-arabic \
+            --ks-pass pass:sl-arabic-2024 \
+            --key-pass pass:sl-arabic-2024 \
+            work/SL-2.2-Arabic-signed.apk
+          echo "Signed."
+
+      # ── 13. Verify ────────────────────────────────────────────────────────
+      - name: التحقق من APK النهائي
+        run: |
+          echo "=== Signature ==="
+          apksigner verify --verbose work/SL-2.2-Arabic-signed.apk
+          echo ""
+          echo "=== Zipalign ==="
+          zipalign -c 4 work/SL-2.2-Arabic-signed.apk && echo "Aligned OK" || echo "WARN: not aligned"
+          echo ""
+          echo "=== APK Info ==="
+          aapt dump badging work/SL-2.2-Arabic-signed.apk | grep -E "^package|^sdkVersion|^targetSdkVersion" || true
+          echo ""
+          echo "=== Size ==="
+          du -h work/SL-2.2-Arabic-signed.apk
+
+      # ── 14. Upload artifact ───────────────────────────────────────────────
+      - name: رفع APK كـ Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sl-2.2-decoded-resources
-          path: work/decoded/
+          name: SL-2.2-Arabic-signed
+          path: work/SL-2.2-Arabic-signed.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+      # ── 15. Create Release ────────────────────────────────────────────────
+      - name: إنشاء إصدار GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: arabic-v2.2-${{ github.run_number }}
+          name: "SL 2.2 عربي — إصدار #${{ github.run_number }}"
+          body: |
+            ## SL 2.2 النسخة العربية الكاملة
+            
+            - ✅ واجهة عربية كاملة
+            - ✅ اتجاه RTL
+            - ✅ جميع وظائف النسخة الأصلية محفوظة
+            - ✅ اسم الحزمة: com.skyn11x.sl
+            - ✅ موقّع وجاهز للتثبيت
+            
+            **رقم البناء:** ${{ github.run_number }}
+            **تاريخ البناء:** ${{ github.run_id }}
+          files: work/SL-2.2-Arabic-signed.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

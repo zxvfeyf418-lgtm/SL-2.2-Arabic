@@ -1,0 +1,34 @@
+Filetype: IR signals file
+Version: 1
+#
+# DEXP TV universal power candidates
+#
+name: Power
+type: parsed
+protocol: NECext
+address: 00 BF 00 00
+command: 0D F2 00 00
+#
+name: Power (Manta)
+type: parsed
+protocol: NECext
+address: 00 BF 00 00
+command: 00 FF 00 00
+#
+name: Power (Alt 1)
+type: parsed
+protocol: NECext
+address: 00 BF 00 00
+command: 03 FC 00 00
+#
+name: Power (Alt 2)
+type: parsed
+protocol: NECext
+address: 00 BF 00 00
+command: 43 BC 00 00
+#
+name: Power (Alt 3)
+type: parsed
+protocol: NECext
+address: 00 BF 00 00
+command: 59 A6 00 00

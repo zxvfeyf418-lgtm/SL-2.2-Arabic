@@ -101,7 +101,9 @@ def should_skip(s):
  if "\\u" in v or v.startswith("<?xml"): return True
  return False
 
-def translate_value(value):
+def translate_value(value, key=None):
+ if key and key in KEY_TRANSLATIONS:
+  return KEY_TRANSLATIONS[key]
  if not value or should_skip(value): return value
  stripped=value.strip()
  if stripped in TRANSLATIONS:
@@ -120,7 +122,7 @@ def process_values_xml(path):
     key=elem.get("name","")
     if key in SKIP_KEYS: continue
     old=elem.text or ""
-    new=translate_value(old)
+    new=translate_value(old,key)
     if new!=old: elem.text=new; changed=True; count+=1
    elif elem.tag=="plurals":
     for item in elem.findall("item"):
@@ -195,7 +197,7 @@ def main():
   if base.exists():
    # Copy only translatable resources. Non-localized attrs/public/styles files
    # must not be duplicated into values-ar or aapt2 reports conflicts.
-   for source in base.glob("*.xml"):
+   for source in source_base.glob("*.xml"):
     try:
      tree=ET.parse(source); original=tree.getroot()
      root_xml=ET.Element(original.tag, original.attrib)

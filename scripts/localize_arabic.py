@@ -307,8 +307,9 @@ def main():
  if res.exists():
   # Build Arabic resources from the default resource set, then translate them.
   base=res/"values"; ar=res/"values-ar"
+  source_base=res/"values-en" if (res/"values-en").exists() else base
   ar.mkdir(exist_ok=True)
-  if base.exists():
+  if source_base.exists():
    # Copy only translatable resources. Non-localized attrs/public/styles files
    # must not be duplicated into values-ar or aapt2 reports conflicts.
    for source in source_base.glob("*.xml"):
